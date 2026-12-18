@@ -139,7 +139,8 @@ main{max-width:1180px;margin:0 auto;padding:38px 24px 70px}
           <button class="primary" id="downloadBtn" disabled>Download strip</button>
           <button id="showQrBtn" disabled>Tampilkan QR Code</button>
           <button id="nextSessionBtn">Sesi Berikutnya</button>
-          
+          <button id="shareStripBtn">Share Photostrip</button>
+
         </div>
         <p class="small-note">Foto baru diunggah saat tombol Tampilkan QR Code ditekan. Link galeri pribadi berlaku selama 7 hari.</p>
       </div>
@@ -541,6 +542,7 @@ function updateButtons() {
   captureBtn.disabled = !stream || busy || count === TOTAL_PHOTOS;
   document.getElementById('downloadBtn').disabled = count !== TOTAL_PHOTOS;
   document.getElementById('showQrBtn').disabled = count !== TOTAL_PHOTOS;
+  document.getElementById('shareStripBtn').disabled = count !== TOTAL_PHOTOS;
 }
 
 async function startCamera() {
@@ -928,7 +930,50 @@ document.getElementById('downloadBtn').addEventListener('click', async () => {
   }
 });
 
+document.getElementById('shareStripBtn').addEventListener('click', async () => {
+  if (!photos.every(Boolean)) {
+    alert('Ambil empat foto terlebih dahulu.');
+    return;
+  }
 
+  try {
+    const blob = await canvasBlob();
+
+    const file = new File(
+      [blob],
+      'gbikapasari-christmas-photostrip.png',
+      { type: 'image/png' }
+    );
+
+    if (
+      navigator.share &&
+      navigator.canShare &&
+      navigator.canShare({ files: [file] })
+    ) {
+      await navigator.share({
+        files: [file],
+        title: 'Christmas Photostrip',
+        text: 'My Christmas memories at GBI Kapasari ♡'
+      });
+    } else {
+      alert('Fitur Share file belum didukung browser ini. Photostrip akan diunduh saja.');
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.name;
+      link.click();
+
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      console.error(error);
+      alert('Gagal membagikan photostrip. Silakan coba lagi.');
+    }
+  }
+});
 
 
 function playLivePhoto(index) {
