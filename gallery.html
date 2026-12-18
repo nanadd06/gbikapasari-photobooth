@@ -101,13 +101,6 @@
           );
         }
 
-        // Hapus token dari alamat browser setelah permintaan berhasil.
-        window.history.replaceState(
-          null,
-          '',
-          window.location.pathname
-        );
-
         if (
           !data.files ||
           Object.keys(data.files).length === 0

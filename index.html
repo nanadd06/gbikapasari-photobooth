@@ -173,49 +173,24 @@ main{max-width:1180px;margin:0 auto;padding:38px 24px 70px}
 <script>
 let qrLibraryPromise = null;
 
-function ensureQRCode() {
-  if (window.QRCode) return Promise.resolve();
+async function ensureQRCode() {
+    if (window.QRCode) return window.QRCode;
 
-  if (qrLibraryPromise) return qrLibraryPromise;
+    const script = document.createElement('script');
+    script.src = './qrcode.min.js';
 
-  qrLibraryPromise = new Promise((resolve, reject) => {
-    const sources = [
-      'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js',
-      'https://unpkg.com/qrcode@1.5.4/build/qrcode.min.js'
-    ];
+    document.head.appendChild(script);
 
-    function load(index) {
-      if (window.QRCode) return resolve();
+    await new Promise((resolve, reject) => {
+        script.onload = resolve;
+        script.onerror = reject;
+    });
 
-      if (index >= sources.length) {
-        qrLibraryPromise = null;
-        return reject(new Error('Library QR Code gagal dimuat.'));
-      }
-
-      const script = document.createElement('script');
-      script.src = sources[index];
-
-      script.onload = () => {
-        if (window.QRCode) {
-          resolve();
-        } else {
-          script.remove();
-          load(index + 1);
-        }
-      };
-
-      script.onerror = () => {
-        script.remove();
-        load(index + 1);
-      };
-
-      document.head.appendChild(script);
+    if (!window.QRCode) {
+        throw new Error('Library QR Code gagal dimuat.');
     }
 
-    load(0);
-  });
-
-  return qrLibraryPromise;
+    return window.QRCode;
 }
 </script>
 
