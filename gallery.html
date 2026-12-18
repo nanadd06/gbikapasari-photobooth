@@ -1,0 +1,183 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Galeri Pribadi - GBI Kapasari</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 30px 16px;
+      background: #f5f3ef;
+      color: #222321;
+      font-family: Arial, sans-serif;
+      text-align: center;
+    }
+
+    main {
+      max-width: 650px;
+      margin: auto;
+      padding: 25px;
+      background: #fffefa;
+      border-radius: 18px;
+    }
+
+    h1 {
+      color: #31513b;
+    }
+
+    p {
+      color: #777872;
+      line-height: 1.6;
+    }
+
+    .gallery-item {
+      margin: 24px 0;
+    }
+
+    img, video {
+      display: block;
+      width: 100%;
+      margin: 12px 0;
+      border-radius: 12px;
+    }
+
+    a {
+      display: inline-block;
+      margin: 8px;
+      color: #31513b;
+      font-weight: bold;
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <h1>Galeri Natal GBI Kapasari</h1>
+
+    <p id="status">Memuat foto kamu...</p>
+
+    <div id="gallery"></div>
+  </main>
+
+  <script>
+    const FUNCTION_URL =
+      'https://oblejuavyvngucesyrwu.supabase.co/functions/v1/rapid-function';
+
+    async function loadGallery() {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('token');
+
+      const status = document.getElementById('status');
+      const gallery = document.getElementById('gallery');
+
+      if (!token) {
+        status.textContent = 'Link galeri tidak valid.';
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${FUNCTION_URL}?action=gallery`,
+          {
+            method: 'GET',
+            headers: {
+              'x-gallery-token': token
+            }
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data.error || data.message || 'Galeri tidak dapat dibuka.'
+          );
+        }
+
+        // Hapus token dari alamat browser setelah permintaan berhasil.
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname
+        );
+
+        if (
+          !data.files ||
+          Object.keys(data.files).length === 0
+        ) {
+          status.textContent = 'Belum ada foto di galeri ini.';
+          return;
+        }
+
+        status.textContent = 'Ini adalah hasil photobooth kamu!';
+
+        // Supabase mengirim files sebagai pasangan nama file dan URL.
+        Object.entries(data.files).forEach(
+          ([fileName, fileUrl]) => {
+
+            if (
+              typeof fileUrl !== 'string' ||
+              !fileUrl.startsWith('https://')
+            ) {
+              return;
+            }
+
+            const item = document.createElement('div');
+            item.className = 'gallery-item';
+
+            const title = document.createElement('p');
+            title.textContent = fileName;
+
+            if (
+              fileName.toLowerCase().endsWith('.webm')
+            ) {
+              const video = document.createElement('video');
+
+              video.src = fileUrl;
+              video.controls = true;
+              video.playsInline = true;
+
+              item.append(title, video);
+            } else {
+              const img = document.createElement('img');
+
+              img.src = fileUrl;
+              img.alt = fileName;
+              img.loading = 'lazy';
+
+              const link = document.createElement('a');
+
+              link.href = fileUrl;
+              link.download = fileName;
+              link.textContent = 'Download foto';
+
+              item.append(title, img, link);
+            }
+
+            gallery.appendChild(item);
+          }
+        );
+
+        if (gallery.children.length === 0) {
+          status.textContent = 'Tidak ada file yang dapat ditampilkan.';
+        }
+
+      } catch (error) {
+        console.error(error);
+
+        status.textContent =
+          error.message || 'Terjadi kesalahan saat memuat galeri.';
+      }
+    }
+
+    loadGallery();
+  </script>
+</body>
+</html>

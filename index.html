@@ -50,7 +50,7 @@ main{max-width:1180px;margin:0 auto;padding:38px 24px 70px}
 .qr-card{background:var(--paper);border-radius:18px;padding:24px;width:min(360px,100%);text-align:center}
 .qr-card h3{margin:0 0 8px}
 .qr-card p{font-size:13px;color:var(--muted);line-height:1.5}
-.qr-card img{width:190px;height:190px;display:block;margin:18px auto;background:white;padding:8px}
+.qr-card img,.qr-card canvas{width:220px;height:220px;max-width:100%;display:block;margin:18px auto;background:white;padding:8px}
 .footer{text-align:center;color:var(--muted);font-size:11px;margin-top:32px}
 @media(max-width:800px){.workspace{grid-template-columns:1fr}.intro{align-items:start;flex-direction:column}main{padding-top:28px}.panel{padding:14px}}
 
@@ -141,7 +141,7 @@ main{max-width:1180px;margin:0 auto;padding:38px 24px 70px}
           <button id="nextSessionBtn">Sesi Berikutnya</button>
           
         </div>
-        <p class="small-note">Your photos stay in this browser session. Download your strip to keep a copy.</p>
+        <p class="small-note">Foto baru diunggah saat tombol Tampilkan QR Code ditekan. Link galeri pribadi berlaku selama 7 hari.</p>
       </div>
     </aside>
   </div>
@@ -152,7 +152,9 @@ main{max-width:1180px;margin:0 auto;padding:38px 24px 70px}
 <div class="qr-modal" id="qrModal">
   <div class="qr-card">
     <h3>QR Download Pribadi</h3>
-    <p>QR unik akan dibuat setelah website penyimpanan online dipasang. Untuk sekarang jangan gunakan QR umum, karena belum bisa memisahkan hasil foto setiap pengunjung.</p>
+    <p>Scan QR Code ini untuk melihat dan mengunduh hasil photobooth Natal kamu.</p>
+    <canvas id="qrCanvas" width="220" height="220" style="max-width:100%;margin:18px auto;display:block"></canvas>
+    <p id="qrAddress" style="font-size:10px;overflow-wrap:anywhere"></p>
     <button id="closeQr">Tutup</button>
   </div>
 </div>
@@ -168,6 +170,7 @@ main{max-width:1180px;margin:0 auto;padding:38px 24px 70px}
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
 <script>
 const video = document.getElementById('video');
 const placeholder = document.getElementById('placeholder');
@@ -179,6 +182,120 @@ const canvas = document.getElementById('stripCanvas');
 const ctx = canvas.getContext('2d');
 
 const TOTAL_PHOTOS = 4;
+
+// Koneksi ke Supabase
+const SUPABASE_FUNCTION_URL =
+  'https://oblejuavyvngucesyrwu.supabase.co/functions/v1/rapid-function';
+
+// Token galeri untuk setiap pengunjung
+let galleryToken = null;
+let galleryUploaded = false;
+let galleryUrl = null;
+
+// Membuat sesi galeri baru
+async function createGallerySession() {
+  const response = await fetch(
+    `${SUPABASE_FUNCTION_URL}?action=create`,
+    { method: 'POST' }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok || !data.token) {
+    throw new Error(data.error || data.message || 'Gagal membuat sesi galeri');
+  }
+
+  galleryToken = data.token;
+  return galleryToken;
+}
+
+// Mengirim file ke Supabase
+async function uploadGalleryFile(blob, fileName, contentType) {
+  if (!galleryToken) {
+    throw new Error('Sesi galeri belum dibuat');
+  }
+
+  const response = await fetch(
+    `${SUPABASE_FUNCTION_URL}?action=upload`,
+    {
+      method: 'POST',
+      headers: {
+        'x-gallery-token': galleryToken,
+        'x-file-name': fileName,
+        'Content-Type': contentType
+      },
+      body: blob
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || data.message || 'Gagal mengunggah file');
+  }
+
+  return data;
+}
+
+// Mengubah foto dari Data URL menjadi Blob
+function photoToBlob(dataUrl) {
+  const parts = dataUrl.split(',');
+  const mime = parts[0].match(/:(.*?);/)[1];
+  const binary = atob(parts[1]);
+
+  const numbers = new Uint8Array(binary.length);
+
+  for (let i = 0; i < binary.length; i++) {
+    numbers[i] = binary.charCodeAt(i);
+  }
+
+  return new Blob([numbers], { type: mime });
+}
+
+// Mengunggah semua hasil photobooth
+async function uploadAllGalleryFiles() {
+  if (!photos.every(Boolean)) {
+    throw new Error('Empat foto belum lengkap');
+  }
+
+  // Jika upload sebelumnya gagal di tengah jalan, gunakan sesi/token yang sama.
+  if (galleryUploaded) return true;
+  if (!galleryToken) await createGallerySession();
+
+  // Upload 4 foto
+  for (let i = 0; i < TOTAL_PHOTOS; i++) {
+    const photoBlob = photoToBlob(photos[i]);
+
+    await uploadGalleryFile(
+      photoBlob,
+      `photo-${i + 1}.jpg`,
+      'image/jpeg'
+    );
+  }
+
+  // Upload Live Photo jika tersedia
+  for (let i = 0; i < TOTAL_PHOTOS; i++) {
+    if (liveClips[i]) {
+      await uploadGalleryFile(
+        liveClips[i],
+        `live-${i + 1}.webm`,
+        'video/webm'
+      );
+    }
+  }
+
+  // Upload photostrip
+  const strip = await canvasBlob();
+
+  await uploadGalleryFile(
+    strip,
+    'photostrip.png',
+    'image/png'
+  );
+
+  galleryUploaded = true;
+  return true;
+}
 
 // Koordinat lubang foto pada frame-natal.png (ukuran asli 591 x 1772 px).
 // Urutan: kiri, atas, lebar, tinggi.
@@ -281,9 +398,35 @@ document.getElementById('beginBtn').addEventListener('click', async () => {
 
 
 
-function showQrModal() {
+async function showQrModal() {
   if (!photos.every(Boolean)) return;
-  document.getElementById('qrModal').style.display = 'grid';
+
+  const button = document.getElementById('showQrBtn');
+  button.disabled = true;
+  button.textContent = 'Mengunggah foto...';
+
+  try {
+    await uploadAllGalleryFiles();
+
+    galleryUrl = new URL('gallery.html', window.location.href);
+    galleryUrl.searchParams.set('token', galleryToken);
+
+    const qrCanvas = document.getElementById('qrCanvas');
+    await QRCode.toCanvas(qrCanvas, galleryUrl.toString(), {
+      width: 220,
+      margin: 2
+    });
+
+    document.getElementById('qrAddress').textContent = galleryUrl.toString();
+    document.getElementById('qrModal').style.display = 'grid';
+  } catch (error) {
+    console.error(error);
+    alert('Gagal membuat QR Code: ' + error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Tampilkan QR Code';
+    updateButtons();
+  }
 }
 document.getElementById('showQrBtn').addEventListener('click', showQrModal);
 
@@ -296,6 +439,9 @@ document.getElementById('nextSessionBtn').addEventListener('click', () => {
   photos = [null, null, null, null];
   liveClips = [null, null, null, null];
   sessionFinalized = false;
+  galleryToken = null;
+  galleryUploaded = false;
+  galleryUrl = null;
   drawVersion++;
   canvas.hidden = true;
   canvas.width = 0;
@@ -407,6 +553,7 @@ async function recordLiveAroundShutter() {
 async function takePhoto(index) {
   if (!stream || busy || !video.videoWidth || index < 0 || index >= TOTAL_PHOTOS) return;
   busy = true;
+  galleryUploaded = false;
   updateButtons();
   try {
     for (let number = 3; number >= 1; number--) {
@@ -457,6 +604,7 @@ captureBtn.addEventListener('click', () => {
 });
 
 document.getElementById('retakeAllBtn').addEventListener('click', () => {
+  galleryUploaded = false;
   photos = [null, null, null, null];
   liveClips = [null, null, null, null];
   renderShots();
@@ -464,6 +612,7 @@ document.getElementById('retakeAllBtn').addEventListener('click', () => {
 });
 
 document.getElementById('clearBtn').addEventListener('click', () => {
+  galleryUploaded = false;
   photos = [null, null, null, null];
   liveClips = [null, null, null, null];
   renderShots();
