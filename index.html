@@ -296,16 +296,204 @@ async function uploadAllGalleryFiles() {
     );
   }
 
-  // Upload Live Photo jika tersedia
-  for (let i = 0; i < TOTAL_PHOTOS; i++) {
-    if (liveClips[i]) {
-      await uploadGalleryFile(
-        liveClips[i],
-        `live-${i + 1}.webm`,
-        'video/webm'
+// Gabungkan 4 Live Photo menjadi satu video photostrip
+if (liveClips.some(Boolean)) {
+  const liveStripBlob = await createLivePhotostrip();
+
+  await uploadGalleryFile(
+    liveStripBlob,
+    'live-photostrip.webm',
+    'video/webm'
+  );
+}
+
+async function createLivePhotostrip() {
+  if (!frameImage.complete || !frameImage.naturalWidth) {
+    throw new Error('Frame Natal belum siap.');
+  }
+
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+    throw new Error('Browser tidak mendukung pembuatan video photostrip.');
+  }
+
+  const outputCanvas = document.createElement('canvas');
+  outputCanvas.width = frameImage.naturalWidth;
+  outputCanvas.height = frameImage.naturalHeight;
+
+  const outputCtx = outputCanvas.getContext('2d');
+
+  const players = [];
+  const urls = [];
+
+  try {
+    // Siapkan empat video dan foto cadangan.
+    for (let i = 0; i < TOTAL_PHOTOS; i++) {
+      const player = document.createElement('video');
+      player.muted = true;
+      player.playsInline = true;
+      player.preload = 'auto';
+
+      if (liveClips[i]) {
+        const url = URL.createObjectURL(liveClips[i]);
+        urls.push(url);
+        player.src = url;
+
+        await new Promise((resolve, reject) => {
+          player.onloadedmetadata = resolve;
+          player.onerror = () => reject(
+            new Error('Live Photo ' + (i + 1) + ' gagal dibaca.')
+          );
+        });
+
+        player.currentTime = 0;
+        players.push(player);
+      } else {
+        players.push(null);
+      }
+    }
+
+    const fallbackImages = await Promise.all(
+      photos.map((photo, i) =>
+        liveClips[i] ? Promise.resolve(null) : loadImage(photo)
+      )
+    );
+
+    const durations = players
+      .filter(Boolean)
+      .map(player => player.duration)
+      .filter(Number.isFinite);
+
+    if (!durations.length) {
+      throw new Error('Belum ada Live Photo yang bisa digabung.');
+    }
+
+    // Durasi video mengikuti klip terpanjang.
+    const duration = Math.max(...durations);
+
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+      ? 'video/webm;codecs=vp9'
+      : MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+        ? 'video/webm;codecs=vp8'
+        : 'video/webm';
+
+    const stream = outputCanvas.captureStream(30);
+    const recorder = new MediaRecorder(stream, { mimeType });
+    const chunks = [];
+
+    recorder.ondataavailable = event => {
+      if (event.data && event.data.size) {
+        chunks.push(event.data);
+      }
+    };
+
+    const stopped = new Promise(resolve => {
+      recorder.onstop = resolve;
+    });
+
+    function drawCoverToCanvas(image, slot) {
+      const scale = Math.max(
+        slot.width / image.videoWidth,
+        slot.height / image.videoHeight
+      );
+
+      const sourceWidth = slot.width / scale;
+      const sourceHeight = slot.height / scale;
+      const sourceX = (image.videoWidth - sourceWidth) / 2;
+      const sourceY = (image.videoHeight - sourceHeight) / 2;
+
+      outputCtx.drawImage(
+        image,
+        sourceX, sourceY, sourceWidth, sourceHeight,
+        slot.x, slot.y, slot.width, slot.height
       );
     }
+
+    function drawFrame() {
+      outputCtx.clearRect(
+        0, 0, outputCanvas.width, outputCanvas.height
+      );
+
+      for (let i = 0; i < TOTAL_PHOTOS; i++) {
+        const player = players[i];
+        const slot = PHOTO_SLOTS[i];
+
+        if (player && player.readyState >= 2) {
+          drawCoverToCanvas(player, slot);
+        } else if (fallbackImages[i]) {
+          const image = fallbackImages[i];
+
+          const scale = Math.max(
+            slot.width / image.width,
+            slot.height / image.height
+          );
+
+          const sw = slot.width / scale;
+          const sh = slot.height / scale;
+
+          outputCtx.drawImage(
+            image,
+            (image.width - sw) / 2,
+            (image.height - sh) / 2,
+            sw, sh,
+            slot.x, slot.y,
+            slot.width, slot.height
+          );
+        }
+      }
+
+      // Frame Natal berada di atas semua foto.
+      outputCtx.drawImage(
+        frameImage,
+        0, 0,
+        outputCanvas.width,
+        outputCanvas.height
+      );
+    }
+
+    drawFrame();
+
+    recorder.start();
+
+    // Mulai semua Live Photo secara bersamaan.
+    await Promise.all(
+      players.filter(Boolean).map(player => player.play())
+    );
+
+    const startTime = performance.now();
+
+    await new Promise(resolve => {
+      function animate(now) {
+        drawFrame();
+
+        if (now - startTime >= duration * 1000) {
+          resolve();
+        } else {
+          requestAnimationFrame(animate);
+        }
+      }
+
+      requestAnimationFrame(animate);
+    });
+
+    drawFrame();
+
+    recorder.stop();
+    await stopped;
+
+    stream.getTracks().forEach(track => track.stop());
+
+    return new Blob(chunks, { type: 'video/webm' });
+
+  } finally {
+    players.filter(Boolean).forEach(player => {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    });
+
+    urls.forEach(url => URL.revokeObjectURL(url));
   }
+}
 
   // Upload photostrip
   const strip = await canvasBlob();
