@@ -242,28 +242,21 @@
       document.getElementById('live4')
     ];
 
-    async function downloadFile(fileUrl, fileName) {
+    function downloadFile(fileUrl, fileName) {
       try {
-        const response = await fetch(fileUrl);
+        const downloadUrl = new URL(fileUrl);
 
-        if (!response.ok) {
-          throw new Error('File gagal diunduh.');
-        }
-
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
+        downloadUrl.searchParams.set('download', fileName);
 
         const link = document.createElement('a');
-        link.href = blobUrl;
+        link.href = downloadUrl.toString();
         link.download = fileName;
+        link.target = '_blank';
+        link.rel = 'noopener';
 
         document.body.appendChild(link);
         link.click();
         link.remove();
-
-        setTimeout(() => {
-          URL.revokeObjectURL(blobUrl);
-        }, 60000);
 
       } catch (error) {
         console.error(error);
