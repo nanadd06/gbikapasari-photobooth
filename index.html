@@ -135,7 +135,7 @@ main{max-width:1180px;margin:0 auto;padding:38px 24px 70px}
         <div class="shots" id="shots">
           <div class="shot empty">1</div><div class="shot empty">2</div><div class="shot empty">3</div><div class="shot empty">4</div>
         </div>
-        <p class="small-note">Tap foto untuk retake. Jika Live Photo didukung browser, tekan tombol Live pada foto untuk memutar klip singkatnya.</p>
+        <p class="small-note">Tap foto untuk mengambil ulang foto tersebut.</p>
         <div class="bottom-actions"><button id="retakeAllBtn">Retake all</button><button id="clearBtn">Clear photos</button></div>
       </div>
     </section>
@@ -536,21 +536,6 @@ function renderShots() {
       const badge = document.createElement('span');
       badge.textContent = 'Retake';
       item.appendChild(badge);
-      if (liveClips[i]) {
-        const liveButton = document.createElement('button');
-        liveButton.className = 'live-play';
-        liveButton.type = 'button';
-        liveButton.textContent = '▶ Live';
-        liveButton.addEventListener('click', event => {
-          event.stopPropagation();
-          playLivePhoto(i);
-        });
-        item.appendChild(liveButton);
-        const liveBadge = document.createElement('span');
-        liveBadge.className = 'live-badge';
-        liveBadge.textContent = 'LIVE';
-        item.appendChild(liveBadge);
-      }
       item.title = 'Tap to retake photo ' + (i + 1);
       item.addEventListener('click', event => {
         if (event.target.closest('button')) return;
