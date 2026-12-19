@@ -48,6 +48,11 @@
       cursor: pointer;
     }
 
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
     .section {
       margin-top: 35px;
     }
@@ -178,17 +183,41 @@
       </p>
 
       <div class="strip-container">
-        <video id="live1" class="live-video slot-1"
-          muted playsinline loop preload="auto"></video>
+        <video
+          id="live1"
+          class="live-video slot-1"
+          muted
+          playsinline
+          loop
+          preload="auto"
+        ></video>
 
-        <video id="live2" class="live-video slot-2"
-          muted playsinline loop preload="auto"></video>
+        <video
+          id="live2"
+          class="live-video slot-2"
+          muted
+          playsinline
+          loop
+          preload="auto"
+        ></video>
 
-        <video id="live3" class="live-video slot-3"
-          muted playsinline loop preload="auto"></video>
+        <video
+          id="live3"
+          class="live-video slot-3"
+          muted
+          playsinline
+          loop
+          preload="auto"
+        ></video>
 
-        <video id="live4" class="live-video slot-4"
-          muted playsinline loop preload="auto"></video>
+        <video
+          id="live4"
+          class="live-video slot-4"
+          muted
+          playsinline
+          loop
+          preload="auto"
+        ></video>
 
         <img
           class="frame-overlay"
@@ -199,6 +228,13 @@
 
       <button id="playButton" onclick="playAllVideos()">
         Putar Live Photostrip
+      </button>
+
+      <button
+        id="downloadLiveButton"
+        onclick="downloadLivePhotostrip()"
+      >
+        Download Live Photostrip
       </button>
     </section>
 
@@ -212,9 +248,11 @@
     </section>
 
     <!-- 3. PHOTOSTRIP -->
-    <section class="section photostrip-section"
-      id="photostripSection" hidden>
-
+    <section
+      class="section photostrip-section"
+      id="photostripSection"
+      hidden
+    >
       <h2>Photostrip</h2>
 
       <p>Hasil photostrip lengkap dengan frame Natal.</p>
@@ -242,6 +280,7 @@
       document.getElementById('live4')
     ];
 
+    // DOWNLOAD FOTO DAN PHOTOSTRIP
     function downloadFile(fileUrl, fileName) {
       try {
         const downloadUrl = new URL(fileUrl);
@@ -264,6 +303,7 @@
       }
     }
 
+    // PUTAR SEMUA VIDEO BERSAMAAN
     async function playAllVideos() {
       const availableVideos = videos.filter(video => video.src);
 
@@ -316,6 +356,247 @@
       }
     }
 
+    // MEMBUAT SATU VIDEO GABUNGAN LIVE PHOTOSTRIP
+    async function downloadLivePhotostrip() {
+      const button = document.getElementById('downloadLiveButton');
+
+      if (videos.some(video => !video.src)) {
+        alert('Empat video Live Photostrip belum lengkap.');
+        return;
+      }
+
+      if (
+        !window.MediaRecorder ||
+        !HTMLCanvasElement.prototype.captureStream
+      ) {
+        alert('Browser ini belum mendukung pembuatan video gabungan.');
+        return;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 591;
+      canvas.height = 1772;
+
+      const ctx = canvas.getContext('2d');
+      const frame = document.querySelector('.frame-overlay');
+
+      const slots = [
+        { x: 35, y: 61, width: 525, height: 357 },
+        { x: 35, y: 456, width: 525, height: 358 },
+        { x: 35, y: 852, width: 525, height: 359 },
+        { x: 35, y: 1249, width: 525, height: 358 }
+      ];
+
+      let animationId;
+      let stream;
+
+      try {
+        button.disabled = true;
+        button.textContent = 'Membuat video...';
+
+        // Tunggu semua video siap
+        await Promise.all(
+          videos.map(video => {
+            if (video.readyState >= 2) {
+              return Promise.resolve();
+            }
+
+            return new Promise((resolve, reject) => {
+              video.addEventListener('loadeddata', resolve, {
+                once: true
+              });
+
+              video.addEventListener('error', reject, {
+                once: true
+              });
+            });
+          })
+        );
+
+        // Tunggu frame Natal siap
+        if (!frame.complete) {
+          await new Promise((resolve, reject) => {
+            frame.addEventListener('load', resolve, {
+              once: true
+            });
+
+            frame.addEventListener('error', reject, {
+              once: true
+            });
+          });
+        }
+
+        if (!frame.naturalWidth) {
+          throw new Error('Frame Natal gagal dimuat.');
+        }
+
+        // Mulai semua video dari awal
+        videos.forEach(video => {
+          video.currentTime = 0;
+        });
+
+        await Promise.all(
+          videos.map(video => video.play())
+        );
+
+        // Mengatur posisi dan ukuran video
+        function drawCover(video, slot) {
+          if (!video.videoWidth || !video.videoHeight) {
+            return;
+          }
+
+          const scale = Math.max(
+            slot.width / video.videoWidth,
+            slot.height / video.videoHeight
+          );
+
+          const width = slot.width / scale;
+          const height = slot.height / scale;
+
+          const sx = (video.videoWidth - width) / 2;
+          const sy = (video.videoHeight - height) / 2;
+
+          ctx.drawImage(
+            video,
+            sx,
+            sy,
+            width,
+            height,
+            slot.x,
+            slot.y,
+            slot.width,
+            slot.height
+          );
+        }
+
+        // Menggambar empat video dan frame
+        function drawFrame() {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          videos.forEach((video, index) => {
+            drawCover(video, slots[index]);
+          });
+
+          ctx.drawImage(
+            frame,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+          );
+
+          animationId = requestAnimationFrame(drawFrame);
+        }
+
+        drawFrame();
+
+        // Mengambil gambar canvas menjadi video
+        stream = canvas.captureStream(30);
+
+        // Memilih format video yang didukung browser
+        const formats = [
+          'video/mp4;codecs=avc1.42E01E',
+          'video/mp4',
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm'
+        ];
+
+        const mimeType = formats.find(type =>
+          MediaRecorder.isTypeSupported(type)
+        );
+
+        if (!mimeType) {
+          throw new Error('Format video tidak didukung browser.');
+        }
+
+        const recorder = new MediaRecorder(stream, {
+          mimeType: mimeType
+        });
+
+        const chunks = [];
+
+        const finished = new Promise((resolve, reject) => {
+          recorder.ondataavailable = event => {
+            if (event.data.size > 0) {
+              chunks.push(event.data);
+            }
+          };
+
+          recorder.onerror = () => {
+            reject(new Error('Gagal merekam Live Photostrip.'));
+          };
+
+          recorder.onstop = resolve;
+        });
+
+        // Rekam selama 3,5 detik
+        recorder.start();
+
+        await new Promise(resolve => {
+          setTimeout(resolve, 3500);
+        });
+
+        recorder.stop();
+        await finished;
+
+        // Hentikan proses menggambar
+        cancelAnimationFrame(animationId);
+
+        stream.getTracks().forEach(track => {
+          track.stop();
+        });
+
+        // Buat file video
+        const blob = new Blob(chunks, {
+          type: mimeType
+        });
+
+        const extension = mimeType.includes('mp4')
+          ? 'mp4'
+          : 'webm';
+
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+
+        link.href = url;
+        link.download = `live-photostrip.${extension}`;
+
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 60000);
+
+        button.textContent = 'Download Ulang Live Photostrip';
+
+      } catch (error) {
+        console.error(error);
+
+        alert(
+          'Gagal membuat video. Coba lagi atau gunakan browser lain.'
+        );
+
+        button.textContent = 'Download Live Photostrip';
+
+        if (animationId) {
+          cancelAnimationFrame(animationId);
+        }
+
+        if (stream) {
+          stream.getTracks().forEach(track => {
+            track.stop();
+          });
+        }
+
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    // MEMBUAT KARTU FOTO DAN TOMBOL DOWNLOAD
     function createPhotoDownload(fileName, fileUrl) {
       const item = document.createElement('div');
       item.className = 'photo-item';
@@ -337,10 +618,13 @@
       return item;
     }
 
+    // MEMUAT GALERI DARI SUPABASE
     async function loadGallery() {
-      const params = new URLSearchParams(window.location.search);
-      const token = params.get('token');
+      const params = new URLSearchParams(
+        window.location.search
+      );
 
+      const token = params.get('token');
       const status = document.getElementById('status');
 
       if (!token) {
@@ -363,16 +647,22 @@
 
         if (!response.ok) {
           throw new Error(
-            data.error || data.message || 'Galeri tidak dapat dibuka.'
+            data.error ||
+            data.message ||
+            'Galeri tidak dapat dibuka.'
           );
         }
 
-        if (!data.files || Object.keys(data.files).length === 0) {
+        if (
+          !data.files ||
+          Object.keys(data.files).length === 0
+        ) {
           status.textContent = 'Belum ada hasil photobooth.';
           return;
         }
 
-        status.textContent = 'Ini adalah hasil photobooth kamu!';
+        status.textContent =
+          'Ini adalah hasil photobooth kamu!';
 
         const files = data.files;
 
@@ -386,7 +676,10 @@
             typeof fileUrl === 'string' &&
             fileUrl.startsWith('https://')
           ) {
+            // CORS harus diatur sebelum src
+            videos[i - 1].crossOrigin = 'anonymous';
             videos[i - 1].src = fileUrl;
+
             liveCount++;
           }
         }
@@ -430,23 +723,33 @@
 
           image.src = photostripUrl;
 
-          document.getElementById('photostripDownload')
+          document
+            .getElementById('photostripDownload')
             .addEventListener('click', () => {
-              downloadFile(photostripUrl, 'photostrip.png');
+              downloadFile(
+                photostripUrl,
+                'photostrip.png'
+              );
             });
 
           document.getElementById('photostripSection').hidden = false;
         }
 
-        if (liveCount === 0 && photoCount === 0 && !photostripUrl) {
-          status.textContent = 'Tidak ada file yang dapat ditampilkan.';
+        if (
+          liveCount === 0 &&
+          photoCount === 0 &&
+          !photostripUrl
+        ) {
+          status.textContent =
+            'Tidak ada file yang dapat ditampilkan.';
         }
 
       } catch (error) {
         console.error(error);
 
         status.textContent =
-          error.message || 'Terjadi kesalahan saat memuat galeri.';
+          error.message ||
+          'Terjadi kesalahan saat memuat galeri.';
       }
     }
 
